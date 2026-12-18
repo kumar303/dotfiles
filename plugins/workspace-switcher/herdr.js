@@ -1,7 +1,10 @@
 // @ts-check
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 /** @typedef {(args: string[]) => unknown} HerdrRunner */
 
@@ -9,6 +12,8 @@ import { resolve } from "node:path";
  * @typedef {object} HerdrSnapshot
  * @property {Array<Record<string, unknown>>} workspaces
  * @property {string} [focused_pane_id]
+ * @property {string} [focused_workspace_id]
+ * @property {string} [focused_tab_id]
  * @property {Array<Record<string, unknown>>} [layouts]
  * @property {Array<Record<string, unknown>>} [tabs]
  * @property {Array<Record<string, unknown>>} panes
@@ -25,6 +30,19 @@ export function readSnapshot(run = runHerdr) {
     throw new Error("Herdr snapshot lacks workspaces or panes");
   }
   return snapshot;
+}
+
+/** @returns {Promise<HerdrSnapshot>} */
+export async function readSnapshotAsync() {
+  const { stdout } = await execFileAsync(
+    requiredEnvironment("HERDR_BIN_PATH"),
+    ["api", "snapshot"],
+    {
+      encoding: "utf8",
+      timeout: 10000,
+    },
+  );
+  return readSnapshot(() => JSON.parse(stdout));
 }
 
 /**

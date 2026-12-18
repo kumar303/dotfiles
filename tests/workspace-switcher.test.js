@@ -1,6 +1,6 @@
 // @ts-check
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -78,6 +78,62 @@ afterEach(() => {
 });
 
 describe("workspace-switcher plugin", () => {
+  it("exits a live picker when another agent creates and focuses a workspace", async () => {
+    const current = join(testDirectory, "current");
+    const initial = {
+      focused_workspace_id: "w1",
+      focused_tab_id: "w1:t1",
+      workspaces: [{ workspace_id: "w1", focused: true, active_tab_id: "w1:t1" }],
+      panes: [{ workspace_id: "w1", tab_id: "w1:t1", pane_id: "w1:p1", cwd: current }],
+    };
+    writeHerdrSnapshot(initial);
+    const picker = spawn(process.execPath, [join(pluginDirectory, "picker.js")], {
+      cwd: pluginDirectory,
+      env: pluginEnvironment,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let output = "";
+    let errors = "";
+    picker.stdout.on("data", (data) => {
+      output += data;
+    });
+    picker.stderr.on("data", (data) => {
+      errors += data;
+    });
+    const exited = new Promise((resolve) => picker.once("exit", resolve));
+    try {
+      await expect.poll(() => output, { timeout: 3000 }).toContain("esc close");
+      writeHerdrSnapshot({
+        ...initial,
+        focused_workspace_id: "w2",
+        focused_tab_id: "w2:t1",
+        workspaces: [
+          { ...initial.workspaces[0], focused: false },
+          { workspace_id: "w2", focused: true, active_tab_id: "w2:t1" },
+        ],
+        panes: [
+          ...initial.panes,
+          {
+            workspace_id: "w2",
+            tab_id: "w2:t1",
+            pane_id: "w2:p1",
+            cwd: join(testDirectory, "created"),
+          },
+        ],
+      });
+
+      await expect.poll(() => picker.exitCode, { timeout: 2500 }).toBe(0);
+      expect(errors).toBe("");
+      expect(herdrCalls().some((args) => ["close", "focus", "create"].includes(args[1]))).toBe(
+        false,
+      );
+      expect(processIsRunning(refreshOwnerPid())).toBe(false);
+    } finally {
+      if (picker.exitCode === null) picker.kill("SIGTERM");
+      await exited;
+    }
+  });
+
   it("removes a temporary snapshot when an atomic replacement fails", () => {
     mkdirSync(join(stateDirectory, "herdr-snapshot.jsonl"));
 
@@ -1648,6 +1704,8 @@ function runPicker(input) {
 /**
  * @param {{
  *   focused_pane_id?: string,
+ *   focused_workspace_id?: string,
+ *   focused_tab_id?: string,
  *   workspaces: unknown[],
  *   tabs?: unknown[],
  *   layouts?: unknown[],

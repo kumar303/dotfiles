@@ -9,8 +9,10 @@ import {
   focusWorkspace,
   openWorkspace,
   readSnapshot,
+  readSnapshotAsync,
 } from "./herdr.js";
 import { WorkspacePickerModel } from "./model.js";
+import { watchPickerFocus } from "./picker-lifecycle.js";
 import { mergeCurrentWorkspaces, readWorkspaceHistory } from "./store.js";
 import {
   applyWorkspaceStates,
@@ -60,6 +62,7 @@ const lastUsedIndex =
 if (lastUsedIndex >= 0) model.selectedIndex = lastUsedIndex;
 let scrollOffset = 0;
 let errorMessage = "";
+let stopFocusWatcher = () => {};
 
 const screen = new Screen({ smartCSR: true, title: "Herdr workspaces" });
 const content = new Box({
@@ -148,6 +151,15 @@ const refreshProcess = startWorkspaceSnapshotRefresh(
   stateDirectory,
   focusedWorkspaceId,
 );
+stopFocusWatcher = watchPickerFocus({
+  snapshot: initialSnapshot,
+  context: JSON.parse(process.env.HERDR_PLUGIN_CONTEXT_JSON ?? "{}"),
+  readSnapshot: readSnapshotAsync,
+  onBlur: () => {
+    stopRefresh();
+    close();
+  },
+});
 
 function stopRefresh() {
   cancelWorkspaceSnapshotRefresh(stateDirectory);
@@ -266,6 +278,7 @@ function markDone(closeTabs) {
 }
 
 function close() {
+  stopFocusWatcher();
   screen.destroy();
   process.exit(0);
 }
